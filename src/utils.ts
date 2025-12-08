@@ -1,65 +1,83 @@
-import { room, db, PlayerAugmented } from "../index"
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
-export const isInGame = (p: PlayerObject) => p.team == 1 || p.team == 2
-
-interface ReadPlayer {
-  id: number,
-  name: string,
-  points: number,
-}
-
-export const getOrCreatePlayer = async (p: PlayerAugmented): Promise<ReadPlayer> => {
-  const auth = p.auth 
-  const playerInDb = await db.get('SELECT * FROM players WHERE auth=?', [auth])
-  if (!playerInDb) {
-      const res = await db.run('INSERT INTO players(auth, name, points) VALUES (?, ?, ?)', [p.auth, p.name, 0]) 
-      const newPlayer = { id: res.lastID, name: p.name, points: 0 }
-      return newPlayer
-  }
-  return playerInDb
-}
-
-export const getStats = async (p: PlayerAugmented) => {
-  const playerInDb = await getOrCreatePlayer(p)
-  const stats = await db.get('SELECT * FROM stats WHERE playerId=?', [playerInDb.id])
-  if (!stats) {
-    await db.run('INSERT INTO stats(playerId, mapSlug) VALUES (?)', [playerInDb.id])
-    return { playerId: playerInDb.id }
-  }
-  return stats
-}
-
-export const setStats = async (p: PlayerAugmented, key: string, value: any): Promise<void> => {
-  const auth = p.auth
-  const playerInDb = await db.get('SELECT id FROM players WHERE auth=?', [auth])
-  const query = 'UPDATE stats SET '+key+'=? WHERE playerId=?'
-  await db.run(query, [value, playerInDb.id])
-}
-
-export const msToHhmmss = (ms: number | undefined): string => {
-    if (!ms) { return '-' }
-    const hours = Math.floor(ms / (1000 * 60 * 60));
-    ms %= (1000 * 60 * 60);
+// Decode hex-encoded IP address from connection string
+export const decodeHexIP = (hexString: string): string | null => {
+  if (!hexString) return null;
+  
+  try {
+    // Remove any whitespace
+    const cleanHex = hexString.trim();
     
-    const minutes = Math.floor(ms / (1000 * 60));
-    ms %= (1000 * 60);
+    // Check if it's a valid hex string (IPv4 = 8 chars, IPv6 = 32 chars)
+    if (!/^[0-9a-fA-F]+$/.test(cleanHex)) {
+      // If not hex, return as-is (might already be decoded)
+      return cleanHex;
+    }
     
-    const seconds = Math.floor(ms / 1000);
-    const milliseconds = ms % 1000;
+    // IPv4: 8 hex characters = 4 bytes
+    if (cleanHex.length === 8) {
+      const bytes = [];
+      for (let i = 0; i < 8; i += 2) {
+        const byte = parseInt(cleanHex.substr(i, 2), 16);
+        bytes.push(byte);
+      }
+      return bytes.join('.');
+    }
+    
+    // IPv6: 32 hex characters = 16 bytes
+    if (cleanHex.length === 32) {
+      const groups = [];
+      for (let i = 0; i < 32; i += 4) {
+        const group = cleanHex.substr(i, 4);
+        groups.push(group);
+      }
+      // Format as IPv6: xxxx:xxxx:xxxx:xxxx:xxxx:xxxx:xxxx:xxxx
+      return groups.join(':').replace(/(^|:)0+([0-9a-fA-F])/g, '$1$2');
+    }
+    
+    // If length doesn't match IPv4 or IPv6, return as-is
+    return cleanHex;
+  } catch (e) {
+    console.log("Error decoding hex IP:", e);
+    return hexString; // Return original on error
+  }
+};
 
-    // Ensure two digits for hours, minutes, and seconds, and three digits for milliseconds
-    const formattedHours = String(hours).padStart(2, '0');
-    const formattedMinutes = String(minutes).padStart(2, '0');
-    const formattedSeconds = String(seconds).padStart(2, '0');
-    const formattedMilliseconds = String(milliseconds).padStart(3, '0');
+export const blendColorsInt = (
+  color1: number,
+  color2: number,
+  percentage: number,
+) => {
+  // Ensure the percentage is between 0 and 100
+  percentage = Math.min(100, Math.max(0, percentage));
 
-    // Return the formatted string
-    return `${formattedHours}:${formattedMinutes}:${formattedSeconds}.${formattedMilliseconds}`;
-}
+  // Extract RGB components from integer color values
+  const extractRGB = (color: number) => {
+    const r = (color >> 16) & 0xff;
+    const g = (color >> 8) & 0xff;
+    const b = color & 0xff;
+    return { r, g, b };
+  };
 
-export const addTransparency = (p: PlayerObject) => {
-    let cf = room.CollisionFlags
-    // @ts-ignore
-    room.setPlayerDiscProperties(p.id, {cGroup: cf.c1})
-}
+  // Combine RGB components back into an integer color
+  const combineRGB = (r: number, g: number, b: number) => {
+    return (r << 16) | (g << 8) | b;
+  };
+
+  // Blend the RGB values
+  const blend = (c1: number, c2: number, p: number) => {
+    return Math.round(c1 + (c2 - c1) * (p / 100));
+  };
+
+  // Extract RGB values from the two input colors
+  const rgb1 = extractRGB(color1);
+  const rgb2 = extractRGB(color2);
+
+  // Blend each RGB component individually
+  const r = blend(rgb1.r, rgb2.r, percentage);
+  const g = blend(rgb1.g, rgb2.g, percentage);
+  const b = blend(rgb1.b, rgb2.b, percentage);
+
+  // Combine the blended RGB components back into an integer
+  return combineRGB(r, g, b);
+};

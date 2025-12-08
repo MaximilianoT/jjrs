@@ -27,10 +27,48 @@
 
 ## Install
 
+### Windows (Development)
+
 ```sh
 git clone git@github.com:jakjus/hax-climb.git
 cd hax-climb/
 npm install
+npm rebuild @koush/wrtc sqlite3
+```
+
+**Note:** On Windows, you may need Visual Studio Build Tools with "Desktop development with C++" workload to build native modules.
+
+### Ubuntu/Linux (Production/Server)
+
+For Ubuntu VPS deployment, use the automated setup script:
+
+```sh
+git clone git@github.com:jakjus/jjrs.git
+cd jjrs/
+chmod +x setup-ubuntu.sh
+./setup-ubuntu.sh
+```
+
+The script will automatically:
+- Install required build tools (build-essential, python3, cmake, etc.)
+- Install/verify Node.js (>=18.0.0) and npm (>=8.6.0)
+- Install all npm dependencies
+- Rebuild native modules (@koush/wrtc and sqlite3)
+
+**Manual setup (if script doesn't work):**
+
+```sh
+# Install build tools
+sudo apt-get update
+sudo apt-get install -y build-essential python3 python3-pip make g++ cmake pkg-config
+
+# Install Node.js 18.x (if not already installed)
+curl -fsSL https://deb.nodesource.com/setup_18.x | sudo -E bash -
+sudo apt-get install -y nodejs
+
+# Install dependencies and rebuild native modules
+npm install
+npm rebuild @koush/wrtc sqlite3
 ```
 
 ## Usage

@@ -1,18 +1,67 @@
-import { room, PlayerAugmented } from "../index"
-import { msToHhmmss, getStats, getOrCreatePlayer } from "./utils"
+import { room, PlayerAugmented, db } from "../index";
+import { getRankFromElo, getPlayerRank as getPlayerRankFromDb } from "./rank";
 
-export const sendMessage = (msg: string, p?: PlayerAugmented | PlayerObject | null) => {
-    if (p) {
-        room.sendAnnouncement(`[DM] ${msg}`, p.id, 0xf2f2e6, "small", 2)
-    } else {
-        room.sendAnnouncement(`[Server] ${msg}`, undefined, 0xf2f2e6, "small", 0)
-    }
-}
+// Get color for each rank
+const getRankColor = (rank: string): number => {
+  switch (rank) {
+    case "Unranked":
+      return 0x808080; // Gray
+    case "Bronce":
+      return 0xCD7F32; // Bronze/Copper
+    case "Plata":
+      return 0xC0C0C0; // Silver
+    case "Oro":
+      return 0xFFD700; // Gold
+    case "Diamante":
+      return 0x00CED1; // Diamond blue/cyan
+    case "Maestro":
+      return 0x9370DB; // Purple
+    case "Leyenda":
+      return 0xFF4500; // Orange red
+    default:
+      return 0x808080; // Default to gray
+  }
+};
+
+// Get player's rank (check if classified, otherwise calculate from ELO)
+const getPlayerRank = async (p: PlayerAugmented): Promise<string> => {
+  const rank = await getPlayerRankFromDb(p.auth);
+  
+  if (rank === null) {
+    // Not classified, show "Unranked"
+    return "Unranked";
+  }
+  
+  // Return the rank (either from DB or calculated from ELO)
+  return rank;
+};
+
+export const sendMessage = (
+  msg: string,
+  p?: PlayerAugmented | PlayerObject | null,
+) => {
+  if (p) {
+    room.sendAnnouncement(`[AH] ${msg}`, p.id, 0xd6cedb, "small", 2);
+  } else {
+    room.sendAnnouncement(`[Server] ${msg}`, undefined, 0xd6cedb, "small", 0);
+  }
+};
 
 export const playerMessage = async (p: PlayerAugmented, msg: string) => {
-    if (p.afk) {
-        sendMessage(`You are AFK. Write "!back" to come back.`, p)
-    }
-    const card = p.cardsAnnounced < 1 ? `` : p.cardsAnnounced < 2 ? `🟨 ` : `🟥 `
-    room.sendAnnouncement(`${card}${p.name}: ${msg}`, undefined, 0xe6e9f2, "normal", 1)
-}
+  if (p.afk) {
+    sendMessage(`Estas AFK. Escribe "!back" para volver.`, p);
+    return;
+  }
+  
+  const card = p.cardsAnnounced < 1 ? `` : p.cardsAnnounced < 2 ? `🟨 ` : `🟥 `;
+  const rank = await getPlayerRank(p);
+  const rankColor = getRankColor(rank);
+  
+  room.sendAnnouncement(
+    `[${rank}] ${card}${p.name}: ${msg}`,
+    undefined,
+    rankColor,
+    "normal",
+    1,
+  );
+};
