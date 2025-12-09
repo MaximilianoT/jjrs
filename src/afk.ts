@@ -14,6 +14,10 @@ export const afk = {
       players
         .filter((p) => p.team == 1 || p.team == 2)
         .forEach((p) => {
+          // Skip admins - don't move them to spectators
+          if (room.getPlayer(p.id)?.admin) {
+            return;
+          }
           p.afkCounter += 1;
           if (p.afkCounter == 14) {
             sendMessage("Vas a ser movido a AFK en 5 segundos...", p);
