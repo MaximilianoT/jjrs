@@ -1,4 +1,57 @@
-node_modules
+
+.md
+# Dependencies
+node_modules/
+# package-lock.json should be committed for consistency
+
+# Build outputs (compiled JavaScript)
+dist/
+*.js.map
+
+# Database files (contains player data, should be on VPS only)
 *.sqlite
+*.sqlite3
+*.db
+
+# Configuration files with secrets
 config.ts
+config.js
+.env
+.env.local
+.env.production
+*.local.*
+
+# Logs
+*.log
+logs/
+docs/startup.log
+
+# OS files
 .DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Temporary files
+*.tmp
+*.temp
+.cache/
+
+# Systemd service file (contains paths specific to VPS)
+# Uncomment if you want to keep it out of repo:
+anarchyhaxball.service
+
+# Debug files
+*.prof
+*.cpuprofile
+
+# Backup files
+*.bak
+*.backup
+*~
