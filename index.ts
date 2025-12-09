@@ -1,5 +1,5 @@
 import { Headless } from "haxball.js";
-import { addToGame, handlePlayerLeaveOrAFK } from "./src/chooser";
+import { addToGame, handlePlayerLeaveOrAFK, isRanked } from "./src/chooser";
 import { isCommand, handleCommand } from "./src/command";
 import { playerMessage, sendMessage } from "./src/message";
 import {
@@ -110,6 +110,8 @@ export class Game {
   startTime: number; // Game start timestamp in milliseconds
   timeLimit: number; // Game time limit in minutes
   playerStats: Map<string, { goals: number; assists: number; ownGoals: number }>; // Track per-match stats
+  redScore: number; // Track red team score during game
+  blueScore: number; // Track blue team score during game
 
   constructor() {
     gameId += 1;
@@ -129,6 +131,8 @@ export class Game {
     this.startTime = new Date().getTime();
     this.timeLimit = 5; // Default 5 minutes, will be updated from room settings
     this.playerStats = new Map(); // Initialize per-match stats tracking
+    this.redScore = 0; // Initialize scores
+    this.blueScore = 0;
   }
   rotateBall() {
     rotateBall(this);
@@ -219,6 +223,12 @@ const roomBuilder = async (HBInit: Headless, args: RoomConfigObject) => {
     const scores = room.getScores();
     const redScore = scores?.red || 0;
     const blueScore = scores?.blue || 0;
+    
+    // Update game score tracking
+    if (game) {
+      game.redScore = redScore;
+      game.blueScore = blueScore;
+    }
     
     // Calculate time remaining (in seconds)
     let timeRemaining = 0;
@@ -339,6 +349,35 @@ const roomBuilder = async (HBInit: Headless, args: RoomConfigObject) => {
   };
 
   room.onPlayerLeave = async (p) => {
+    // Apply quit penalty immediately if player quits during ranked match
+    if (game && isRanked && p.auth) {
+      // Check if player was in the game (in holdPlayers)
+      const wasInGame = game.holdPlayers.some(hp => hp.auth === p.auth);
+      if (wasInGame) {
+        try {
+          const quitPenalty = 20; // Fixed penalty amount
+          
+          // Get player name before they leave
+          const playerName = p.name || "Unknown";
+          
+          // Apply penalty to ELO
+          await db.run("UPDATE players SET elo = elo - ? WHERE auth = ?", [quitPenalty, p.auth]);
+          
+          // Update player rank after penalty
+          const playerData = await db.get("SELECT elo FROM players WHERE auth = ?", [p.auth]);
+          if (playerData) {
+            const { updatePlayerRank } = await import("./src/rank");
+            await updatePlayerRank(p.auth, playerData.elo || 1000);
+          }
+          
+          // Send message to everyone
+          sendMessage(`${playerName} abandonó el partido. -${quitPenalty} ELO`);
+        } catch (e) {
+          console.log(`Error applying quit penalty for ${p.auth}:`, e);
+        }
+      }
+    }
+    
     players = players.filter((pp) => p.id != pp.id);
     await handlePlayerLeaveOrAFK();
   };

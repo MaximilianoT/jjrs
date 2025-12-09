@@ -51,14 +51,14 @@ export const getOrCreatePlayer = async (
     auth,
   ]);
   if (!playerInDb) {
-    // New players start at 1000 ELO, unranked (is_classified = 0)
+    // New players start at 1100 ELO, unranked (is_classified = 0)
     // Decode hex-encoded IP address from p.conn
     const decodedIP = p.conn ? decodeHexIP(p.conn) : null;
     await db.run(
       "INSERT INTO players(auth, name, elo, is_classified, ranked_matches_played, coins, goals, own_goals, assists, last_ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      [p.auth, p.name, 1000, 0, 0, 0, 0, 0, 0, decodedIP]
+      [p.auth, p.name, 1100, 0, 0, 0, 0, 0, 0, decodedIP]
     );
-    const newPlayer = { elo: 1000 };
+    const newPlayer = { elo: 1100 };
     return newPlayer;
   }
   return playerInDb;

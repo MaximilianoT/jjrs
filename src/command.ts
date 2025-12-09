@@ -381,7 +381,7 @@ const showRank = async (p: PlayerAugmented) => {
       return; // Silent - no error message
     }
     
-    const elo = playerData.elo || 1000;
+    const elo = playerData.elo || 1100;
     const classified = playerData.is_classified === 1;
     const matchesPlayed = playerData.ranked_matches_played || 0;
     const currentRank = playerData.rank || (classified ? null : null);
@@ -471,7 +471,7 @@ const showRankPublic = async (p: PlayerAugmented) => {
       return; // Silent - no error message
     }
     
-    const elo = playerData.elo || 1000;
+    const elo = playerData.elo || 1100;
     const classified = playerData.is_classified === 1;
     
     if (!classified) {

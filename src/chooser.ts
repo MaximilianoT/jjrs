@@ -25,7 +25,7 @@ import { cleanCardIndicators } from "./foul";
 import { isVIP } from "./vip";
 
 let isRunning: boolean = false;
-let isRanked: boolean = false;
+export let isRanked: boolean = false;
 
 // Simple balance for unranked (just count players)
 const balanceTeams = () => {
@@ -49,7 +49,7 @@ const balanceTeamsByElo = async (playersToBalance: PlayerObject[]): Promise<void
   for (const p of playersToBalance) {
     try {
       const playerData = await db.get("SELECT elo FROM players WHERE auth = ?", [toAug(p).auth]);
-      const elo = playerData?.elo || toAug(p).elo || 1000;
+      const elo = playerData?.elo || toAug(p).elo || 1100;
       const playerAuth = toAug(p).auth;
       const isVIPStatus = playerAuth ? await isVIP(playerAuth) : false;
       playersWithData.push({ player: p, elo, isVIP: isVIPStatus });
@@ -57,7 +57,7 @@ const balanceTeamsByElo = async (playersToBalance: PlayerObject[]): Promise<void
       // Fallback to in-memory ELO if DB lookup fails
       const playerAuth = toAug(p).auth;
       const isVIPStatus = playerAuth ? await isVIP(playerAuth).catch(() => false) : false;
-      playersWithData.push({ player: p, elo: toAug(p).elo || 1000, isVIP: isVIPStatus });
+      playersWithData.push({ player: p, elo: toAug(p).elo || 1100, isVIP: isVIPStatus });
     }
   }
   
@@ -132,7 +132,7 @@ const handleWin = async (game: Game, winnerTeamId: TeamID) => {
     for (const holdPlayer of game.holdPlayers) {
       const playerData = await db.get("SELECT elo FROM players WHERE auth = ?", [holdPlayer.auth]);
       if (playerData) {
-        eloBeforeMap.set(holdPlayer.auth, playerData.elo || 1000);
+        eloBeforeMap.set(holdPlayer.auth, playerData.elo || 1100);
       }
     }
     
@@ -172,7 +172,7 @@ const handleWin = async (game: Game, winnerTeamId: TeamID) => {
       const matchStats = game.playerStats.get(playerAuth) || { goals: 0, assists: 0, ownGoals: 0 };
       
       // Get ELO before and after
-      const eloBefore = eloBeforeMap.get(playerAuth) || 1000;
+      const eloBefore = eloBeforeMap.get(playerAuth) || 1100;
       const eloAfter = eloBefore + change.change;
       const won = holdPlayer.team === winnerTeamId;
       
@@ -201,7 +201,7 @@ const handleWin = async (game: Game, winnerTeamId: TeamID) => {
       
       const matchesPlayed = playerData.ranked_matches_played || 0;
       const classified = playerData.is_classified === 1;
-      const currentElo = playerData.elo || 1000;
+      const currentElo = playerData.elo || 1100;
       
       // Check if player just completed classification (reached 20 matches)
       if (!classified && matchesPlayed >= 20) {

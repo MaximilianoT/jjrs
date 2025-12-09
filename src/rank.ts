@@ -70,7 +70,7 @@ export const getPlayerRank = async (auth: string): Promise<string | null> => {
     }
     
     // Fallback: calculate from ELO
-    return getRankFromElo(playerData.elo || 1000);
+    return getRankFromElo(playerData.elo || 1100);
   } catch (e) {
     console.log("Error getting player rank:", e);
     return null;
@@ -131,7 +131,7 @@ export const completeClassification = async (auth: string): Promise<void> => {
     }
     
     // Calculate rank from ELO
-    const rank = getRankFromElo(playerData.elo || 1000);
+    const rank = getRankFromElo(playerData.elo || 1100);
     
     // Mark as classified and assign rank
     await db.run(
@@ -187,7 +187,7 @@ export const checkPromotionEligibility = async (auth: string): Promise<boolean> 
     }
     
     // Get current rank
-    const currentRank = playerData.rank || getRankFromElo(playerData.elo || 1000);
+    const currentRank = playerData.rank || getRankFromElo(playerData.elo || 1100);
     
     // Bronce has no promotion (entry rank)
     if (currentRank === "Bronce") {
@@ -208,7 +208,7 @@ export const checkPromotionEligibility = async (auth: string): Promise<boolean> 
     
     // Check if ELO reached minimum for next rank
     const minEloForNextRank = nextRankConfig.min_elo;
-    return (playerData.elo || 1000) >= minEloForNextRank;
+    return (playerData.elo || 1100) >= minEloForNextRank;
   } catch (e) {
     console.log("Error checking promotion eligibility:", e);
     return false;
@@ -228,7 +228,7 @@ export const enterPromotion = async (auth: string): Promise<void> => {
       return;
     }
     
-    const currentRank = playerData.rank || getRankFromElo(playerData.elo || 1000);
+    const currentRank = playerData.rank || getRankFromElo(playerData.elo || 1100);
     const nextRank = getNextRank(currentRank);
     
     if (!nextRank) {
@@ -269,7 +269,7 @@ export const handlePromotionResult = async (auth: string, won: boolean): Promise
       return { completed: false, promoted: false };
     }
     
-    const currentRank = playerData.rank || getRankFromElo(playerData.elo || 1000);
+    const currentRank = playerData.rank || getRankFromElo(playerData.elo || 1100);
     const nextRank = getNextRank(currentRank);
     
     if (!nextRank) {
@@ -359,7 +359,7 @@ export const checkDemotionEligibility = async (auth: string): Promise<boolean> =
     }
     
     // Get current rank
-    const currentRank = playerData.rank || getRankFromElo(playerData.elo || 1000);
+    const currentRank = playerData.rank || getRankFromElo(playerData.elo || 1100);
     
     // Bronce cannot be demoted (lowest rank)
     if (currentRank === "Bronce") {
@@ -374,7 +374,7 @@ export const checkDemotionEligibility = async (auth: string): Promise<boolean> =
     
     // Check if ELO dropped below minimum for current rank
     const minEloForCurrentRank = currentRankConfig.min_elo;
-    return (playerData.elo || 1000) < minEloForCurrentRank;
+    return (playerData.elo || 1100) < minEloForCurrentRank;
   } catch (e) {
     console.log("Error checking demotion eligibility:", e);
     return false;
@@ -394,7 +394,7 @@ export const enterDemotion = async (auth: string): Promise<void> => {
       return;
     }
     
-    const currentRank = playerData.rank || getRankFromElo(playerData.elo || 1000);
+    const currentRank = playerData.rank || getRankFromElo(playerData.elo || 1100);
     
     // Get demotion requirements for current rank
     const currentRankConfig = await getRankConfig(currentRank);
@@ -430,7 +430,7 @@ export const handleDemotionResult = async (auth: string, won: boolean): Promise<
       return { completed: false, demoted: false };
     }
     
-    const currentRank = playerData.rank || getRankFromElo(playerData.elo || 1000);
+    const currentRank = playerData.rank || getRankFromElo(playerData.elo || 1100);
     const previousRank = getPreviousRank(currentRank);
     
     if (!previousRank) {
