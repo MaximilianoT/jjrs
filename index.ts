@@ -171,7 +171,7 @@ export class Game {
     checkAllX(this);
   }
   checkFoul() {
-    checkFoul();
+    checkFoul(this);
   }
   applySlowdown() {
     applySlowdown();
@@ -207,7 +207,7 @@ const roomBuilder = async (HBInit: Headless, args: RoomConfigObject) => {
     room.setTimeLimit(1);
   }
   room.startGame();
-
+ 
   let i = 0;
   
   room.onTeamGoal = async (team) => {

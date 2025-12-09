@@ -1,16 +1,8 @@
 "use strict";
-var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, generator) {
-    function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }
-    return new (P || (P = Promise))(function (resolve, reject) {
-        function fulfilled(value) { try { step(generator.next(value)); } catch (e) { reject(e); } }
-        function rejected(value) { try { step(generator["throw"](value)); } catch (e) { reject(e); } }
-        function step(result) { result.done ? resolve(result.value) : adopt(result.value).then(fulfilled, rejected); }
-        step((generator = generator.apply(thisArg, _arguments || [])).next());
-    });
-};
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.blendColorsInt = exports.decodeHexIP = void 0;
-const index_1 = require("../index");
+exports.blendColorsInt = exports.decodeHexIP = exports.sleep = void 0;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+exports.sleep = sleep;
 // Decode hex-encoded IP address from connection string
 const decodeHexIP = (hexString) => {
     if (!hexString)
@@ -54,53 +46,29 @@ exports.decodeHexIP = decodeHexIP;
 const blendColorsInt = (color1, color2, percentage) => {
     // Ensure the percentage is between 0 and 100
     percentage = Math.min(100, Math.max(0, percentage));
-    export const getOrCreatePlayer = (p) => __awaiter(void 0, void 0, void 0, function* () {
-        const auth = p.auth;
-        const playerInDb = yield index_1.db.get('SELECT * FROM players WHERE auth=?', [auth]);
-        if (!playerInDb) {
-            const res = yield index_1.db.run('INSERT INTO players(auth, name, points) VALUES (?, ?, ?)', [p.auth, p.name, 0]);
-            const newPlayer = { id: res.lastID, name: p.name, points: 0 };
-            return newPlayer;
-        }
-        return playerInDb;
-    });
-    export const getStats = (p) => __awaiter(void 0, void 0, void 0, function* () {
-        const playerInDb = yield getOrCreatePlayer(p);
-        const stats = yield index_1.db.get('SELECT * FROM stats WHERE playerId=?', [playerInDb.id]);
-        if (!stats) {
-            yield index_1.db.run('INSERT INTO stats(playerId, mapSlug) VALUES (?)', [playerInDb.id]);
-            return { playerId: playerInDb.id };
-        }
-        return stats;
-    });
-    export const setStats = (p, key, value) => __awaiter(void 0, void 0, void 0, function* () {
-        const auth = p.auth;
-        const playerInDb = yield index_1.db.get('SELECT id FROM players WHERE auth=?', [auth]);
-        const query = 'UPDATE stats SET ' + key + '=? WHERE playerId=?';
-        yield index_1.db.run(query, [value, playerInDb.id]);
-    });
-    export const msToHhmmss = (ms) => {
-        if (!ms) {
-            return '-';
-        }
-        const hours = Math.floor(ms / (1000 * 60 * 60));
-        ms %= (1000 * 60 * 60);
-        const minutes = Math.floor(ms / (1000 * 60));
-        ms %= (1000 * 60);
-        const seconds = Math.floor(ms / 1000);
-        const milliseconds = ms % 1000;
-        // Ensure two digits for hours, minutes, and seconds, and three digits for milliseconds
-        const formattedHours = String(hours).padStart(2, '0');
-        const formattedMinutes = String(minutes).padStart(2, '0');
-        const formattedSeconds = String(seconds).padStart(2, '0');
-        const formattedMilliseconds = String(milliseconds).padStart(3, '0');
-        // Return the formatted string
-        return `${formattedHours}:${formattedMinutes}:${formattedSeconds}.${formattedMilliseconds}`;
+    // Extract RGB components from integer color values
+    const extractRGB = (color) => {
+        const r = (color >> 16) & 0xff;
+        const g = (color >> 8) & 0xff;
+        const b = color & 0xff;
+        return { r, g, b };
     };
-    export const addTransparency = (p) => {
-        let cf = index_1.room.CollisionFlags;
-        // @ts-ignore
-        index_1.room.setPlayerDiscProperties(p.id, { cGroup: cf.c1 });
+    // Combine RGB components back into an integer color
+    const combineRGB = (r, g, b) => {
+        return (r << 16) | (g << 8) | b;
     };
+    // Blend the RGB values
+    const blend = (c1, c2, p) => {
+        return Math.round(c1 + (c2 - c1) * (p / 100));
+    };
+    // Extract RGB values from the two input colors
+    const rgb1 = extractRGB(color1);
+    const rgb2 = extractRGB(color2);
+    // Blend each RGB component individually
+    const r = blend(rgb1.r, rgb2.r, percentage);
+    const g = blend(rgb1.g, rgb2.g, percentage);
+    const b = blend(rgb1.b, rgb2.b, percentage);
+    // Combine the blended RGB components back into an integer
+    return combineRGB(r, g, b);
 };
 exports.blendColorsInt = blendColorsInt;
