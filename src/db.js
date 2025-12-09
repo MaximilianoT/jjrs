@@ -9,60 +9,32 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
     });
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getPlayerMatchHistory = exports.recordMatch = exports.recordAssist = exports.recordOwnGoal = exports.recordGoal = exports.getOrCreatePlayer = exports.initDb = exports.createTables = exports.db = void 0;
+exports.getPlayerMatchHistory = exports.recordMatch = exports.recordAssist = exports.recordOwnGoal = exports.recordGoal = exports.getOrCreatePlayer = exports.initDb = exports.db = void 0;
 const promised_sqlite3_1 = require("promised-sqlite3");
 const db_migrations_1 = require("./db-migrations");
 const utils_1 = require("./utils");
-(() => __awaiter(void 0, void 0, void 0, function* () {
-    exports.db = promised_sqlite3_1.AsyncDatabase.open('db.sqlite');
-    // Uncomment for DB SQL Debug:
-    // db.inner.on("trace", (sql: any) => console.log("[TRACE]", sql));
-    try {
-        console.log('Creating DB...');
-        yield (0, exports.createTables)(exports.db);
-    }
-    catch (e) {
-        console.log('\nDB tables already created.');
-    }
-}))();
 const createTables = (db) => __awaiter(void 0, void 0, void 0, function* () {
-    const createStatements = [`CREATE TABLE "players" (
+    const createStatements = [
+        `CREATE TABLE "players" (
             "id"	INTEGER,
             "auth"	TEXT NOT NULL,
             "name"	TEXT,
-            "points"	INTEGER,
+            "elo"	INTEGER,
             PRIMARY KEY("id" AUTOINCREMENT)
     );`,
-        `CREATE TABLE "stats" (
-            "id"	INTEGER,
-            "playerId"	INTEGER,
-            "mapSlug"	TEXT,
-            "started"	INTEGER,
-            "stopped"	INTEGER,
-            "bestTime"	INTEGER,
-            "cpX"	REAL,
-            "cpY"	REAL,
-            FOREIGN KEY("playerId") REFERENCES "players"("id"),
-            PRIMARY KEY("id" AUTOINCREMENT)
-    );
-    `,
         `CREATE UNIQUE INDEX auth ON players(auth)`,
-        `CREATE INDEX points ON stats(points DESC)`,
-        `CREATE INDEX bestTime ON stats(bestTime DESC)`,
-        `CREATE INDEX mapSlug ON stats(mapSlug)`
     ];
     for (const t of createStatements) {
         yield db.run(t);
     }
 });
-exports.createTables = createTables;
 const initDb = () => __awaiter(void 0, void 0, void 0, function* () {
     exports.db = yield promised_sqlite3_1.AsyncDatabase.open("db.sqlite");
     // Uncomment for DB SQL Debug:
     //db.inner.on("trace", (sql: any) => console.log("[TRACE]", sql));
     try {
         console.log("Creating DB...");
-        yield (0, exports.createTables)(exports.db);
+        yield createTables(exports.db);
     }
     catch (e) {
         console.log("\nDB tables already created.");

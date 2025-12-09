@@ -80,10 +80,14 @@ const checkOffside_disabled = (game, p) => __awaiter(void 0, void 0, void 0, fun
     if (atkDirection * receiverDuringPass.position.x < atkDirection * lt.x) {
         return;
     }
+    if (index_1.room.getPlayerList().filter((p) => p.team != 0).length <= 6) {
+        (0, message_1.sendMessage)("❌🚩 NO OFFSIDE with 6 players or below.");
+        return;
+    }
     // its offside
     game.inPlay = false;
     game.eventCounter += 1;
-    (0, message_1.sendMessage)("Offside.");
+    (0, message_1.sendMessage)("🚩 Offside.");
     const osPlace = receiverDuringPass.position;
     const allPosNow = index_1.room.getPlayerList().filter((p) => p.team != 0);
     const ballNow = index_1.room.getBallPosition();
