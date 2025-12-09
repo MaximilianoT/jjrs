@@ -91,6 +91,29 @@ export const recordAssist = async (auth: string) => {
   }
 };
 
+// Record card statistics
+export const recordCard = async (auth: string, cardType: "yellow" | "red", foulsMeter?: number, matchId?: number) => {
+  try {
+    const timestamp = new Date().getTime();
+    
+    // Update lifetime stats in players table
+    if (cardType === "yellow") {
+      await db.run("UPDATE players SET yellow_cards = yellow_cards + 1 WHERE auth = ?", [auth]);
+    } else if (cardType === "red") {
+      await db.run("UPDATE players SET red_cards = red_cards + 1 WHERE auth = ?", [auth]);
+    }
+    
+    // Record individual card event in cards table
+    await db.run(
+      `INSERT INTO cards (player_auth, card_type, match_id, timestamp, fouls_meter) 
+       VALUES (?, ?, ?, ?, ?)`,
+      [auth, cardType, matchId || null, timestamp, foulsMeter || null]
+    );
+  } catch (e) {
+    console.log("Error recording card:", e);
+  }
+};
+
 // Record a match in match history
 export interface MatchPlayerData {
   auth: string;
@@ -192,5 +215,55 @@ export const getPlayerMatchHistory = async (auth: string, limit: number = 5) => 
   } catch (e) {
     console.log("Error getting player match history:", e);
     return [];
+  }
+};
+
+// Get player statistics
+export interface PlayerStats {
+  goals: number;
+  ownGoals: number;
+  assists: number;
+  yellowCards: number;
+  redCards: number;
+  matchesWon: number;
+  matchesLost: number;
+}
+
+export const getPlayerStats = async (auth: string): Promise<PlayerStats | null> => {
+  try {
+    // Get stats from players table
+    const playerData = await db.get(
+      `SELECT goals, own_goals, assists, yellow_cards, red_cards 
+       FROM players 
+       WHERE auth = ?`,
+      [auth]
+    );
+    
+    if (!playerData) {
+      return null;
+    }
+    
+    // Get matches won and lost from match_players table
+    const matchStats = await db.get(
+      `SELECT 
+        SUM(CASE WHEN won = 1 THEN 1 ELSE 0 END) as matches_won,
+        SUM(CASE WHEN won = 0 THEN 1 ELSE 0 END) as matches_lost
+       FROM match_players
+       WHERE player_auth = ?`,
+      [auth]
+    );
+    
+    return {
+      goals: playerData.goals || 0,
+      ownGoals: playerData.own_goals || 0,
+      assists: playerData.assists || 0,
+      yellowCards: playerData.yellow_cards || 0,
+      redCards: playerData.red_cards || 0,
+      matchesWon: matchStats?.matches_won || 0,
+      matchesLost: matchStats?.matches_lost || 0,
+    };
+  } catch (e) {
+    console.log("Error getting player stats:", e);
+    return null;
   }
 };

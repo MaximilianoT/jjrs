@@ -1,8 +1,9 @@
 import { sendMessage } from "./message";
 import { getOrCreatePlayer } from "./db";
-import { db, game, players, PlayerAugmented } from "..";
+import { db, game, players, PlayerAugmented, room } from "..";
 import config from "../config";
 import { decodeHexIP } from "./utils";
+import { updatePlayerNameWithVIP } from "./vip";
 
 export const welcomePlayer = (room: RoomObject, p: PlayerObject) => {
   sendMessage("Bienvenido a Anarchy Haxball! Visita anarchyhaxball.com.ar para mas informacion.", p);
@@ -52,6 +53,17 @@ export const initPlayer = async (p: PlayerObject) => {
   }
   
   // Update player name and last IP address (decode hex-encoded IP)
+  // First, get base name (remove star if player manually added it)
+  let baseName = p.name;
+  if (baseName.endsWith("⭐")) {
+    baseName = baseName.slice(0, -1).trim();
+  }
+  
   const decodedIP = p.conn ? decodeHexIP(p.conn) : null;
-  await db.run("UPDATE players SET name=?, last_ip=? WHERE auth=?", [p.name, decodedIP, p.auth]);
+  await db.run("UPDATE players SET name=?, last_ip=? WHERE auth=?", [baseName, decodedIP, p.auth]);
+  
+  // Update player name with VIP star if they have VIP (updates database and sets avatar)
+  if (p.auth) {
+    await updatePlayerNameWithVIP(p.id, p.auth);
+  }
 };

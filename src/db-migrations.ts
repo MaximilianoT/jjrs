@@ -48,6 +48,8 @@ export const runMigrations = async (db: any) => {
     { name: "goals", type: "INTEGER DEFAULT 0" },
     { name: "own_goals", type: "INTEGER DEFAULT 0" },
     { name: "assists", type: "INTEGER DEFAULT 0" },
+    { name: "yellow_cards", type: "INTEGER DEFAULT 0" },
+    { name: "red_cards", type: "INTEGER DEFAULT 0" },
     { name: "last_ip", type: "TEXT" },
   ];
 
@@ -180,6 +182,52 @@ export const runMigrations = async (db: any) => {
   }
 
   // ============================================
+  // Create vip_purchases table (for tracking VIP purchases)
+  // ============================================
+  if (!(await tableExists("vip_purchases"))) {
+    try {
+      await db.run(`
+        CREATE TABLE "vip_purchases" (
+          "id" INTEGER PRIMARY KEY AUTOINCREMENT,
+          "player_auth" TEXT NOT NULL,
+          "coins_spent" INTEGER NOT NULL,
+          "vip_days" INTEGER NOT NULL,
+          "vip_until" INTEGER NOT NULL,
+          "purchased_at" INTEGER NOT NULL
+        )
+      `);
+      await db.run(`CREATE INDEX idx_vip_purchases_auth ON vip_purchases(player_auth)`);
+      await db.run(`CREATE INDEX idx_vip_purchases_date ON vip_purchases(purchased_at)`);
+      console.log("  ✓ Created table: vip_purchases");
+    } catch (e) {
+      console.log("  ✗ Failed to create vip_purchases table:", e);
+    }
+  }
+
+  // ============================================
+  // Create coin_redemptions table (for tracking code redemptions)
+  // ============================================
+  if (!(await tableExists("coin_redemptions"))) {
+    try {
+      await db.run(`
+        CREATE TABLE "coin_redemptions" (
+          "id" INTEGER PRIMARY KEY AUTOINCREMENT,
+          "player_auth" TEXT NOT NULL,
+          "code" TEXT NOT NULL,
+          "coins_received" INTEGER NOT NULL,
+          "redeemed_at" INTEGER NOT NULL
+        )
+      `);
+      await db.run(`CREATE INDEX idx_coin_redemptions_auth ON coin_redemptions(player_auth)`);
+      await db.run(`CREATE INDEX idx_coin_redemptions_date ON coin_redemptions(redeemed_at)`);
+      await db.run(`CREATE INDEX idx_coin_redemptions_code ON coin_redemptions(code)`);
+      console.log("  ✓ Created table: coin_redemptions");
+    } catch (e) {
+      console.log("  ✗ Failed to create coin_redemptions table:", e);
+    }
+  }
+
+  // ============================================
   // Create matches table (match history)
   // ============================================
   if (!(await tableExists("matches"))) {
@@ -230,6 +278,32 @@ export const runMigrations = async (db: any) => {
       console.log("  ✓ Created table: match_players");
     } catch (e) {
       console.log("  ✗ Failed to create match_players table:", e);
+    }
+  }
+
+  // ============================================
+  // Create cards table (for tracking individual card events)
+  // ============================================
+  if (!(await tableExists("cards"))) {
+    try {
+      await db.run(`
+        CREATE TABLE "cards" (
+          "id" INTEGER PRIMARY KEY AUTOINCREMENT,
+          "player_auth" TEXT NOT NULL,
+          "card_type" TEXT NOT NULL,
+          "match_id" INTEGER,
+          "timestamp" INTEGER NOT NULL,
+          "fouls_meter" REAL,
+          FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE SET NULL
+        )
+      `);
+      await db.run(`CREATE INDEX idx_cards_player_auth ON cards(player_auth)`);
+      await db.run(`CREATE INDEX idx_cards_timestamp ON cards(timestamp DESC)`);
+      await db.run(`CREATE INDEX idx_cards_match_id ON cards(match_id)`);
+      await db.run(`CREATE INDEX idx_cards_type ON cards(card_type)`);
+      console.log("  ✓ Created table: cards");
+    } catch (e) {
+      console.log("  ✗ Failed to create cards table:", e);
     }
   }
 

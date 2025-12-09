@@ -291,16 +291,16 @@ const setGameSettings = (isWarmUp) => {
         __1.room.setTimeLimit(1);
         timeLimit = 1;
     }
-    // Update game time limit if game exists
-    if (game) {
-        game.timeLimit = timeLimit;
-    }
+  // Update game time limit if game exists
+  if (__1.game) {
+      __1.game.timeLimit = timeLimit;
+  }
 };
 const addToGame = (room, p) => {
-    if (game && isRanked && [...red(), ...blue()].length <= maxTeamSize * 2) {
+    if (__1.game && isRanked && [...red(), ...blue()].length <= maxTeamSize * 2) {
         return;
     }
-    if (game && ((0, __2.toAug)(p).cardsAnnounced >= 2 || (0, __2.toAug)(p).foulsMeter >= 2)) {
+    if (__1.game && ((0, __2.toAug)(p).cardsAnnounced >= 2 || (0, __2.toAug)(p).foulsMeter >= 2)) {
         return;
     }
     if (red().length > blue().length) {
@@ -325,24 +325,24 @@ const initChooser = (room) => {
     }
     const _onTeamGoal = room.onTeamGoal;
     room.onTeamGoal = (team) => {
-        if (game) {
-            game.inPlay = false;
-            game.animation = true;
-            game.boostCount = 0;
-            game.ballRotation.power = 0;
-            game.positionsDuringPass = [];
+        if (__1.game) {
+            __1.game.inPlay = false;
+            __1.game.animation = true;
+            __1.game.boostCount = 0;
+            __1.game.ballRotation.power = 0;
+            __1.game.positionsDuringPass = [];
             __1.players.forEach((p) => (p.canCallFoulUntil = 0));
-            game.eventCounter += 1;
+            __1.game.eventCounter += 1;
             if (isRanked) {
-                const evC = game.eventCounter;
-                const gameId = game.id;
+                const evC = __1.game.eventCounter;
+                const gameId = __1.game.id;
                 const dirKick = team == 1 ? -1 : 1;
                 setTimeout(() => {
                     var _a, _b;
                     if (((_a = room.getBallPosition()) === null || _a === void 0 ? void 0 : _a.x) == 0 &&
                         ((_b = room.getBallPosition()) === null || _b === void 0 ? void 0 : _b.y) == 0 &&
-                        (game === null || game === void 0 ? void 0 : game.eventCounter) == evC &&
-                        (game === null || game === void 0 ? void 0 : game.id) == gameId) {
+                        (__1.game === null || __1.game === void 0 ? void 0 : __1.game.eventCounter) == evC &&
+                        (__1.game === null || __1.game === void 0 ? void 0 : __1.game.id) == gameId) {
                         room.setDiscProperties(0, {
                             xspeed: dirKick * 2,
                             yspeed: Math.random(),
@@ -362,10 +362,10 @@ const initChooser = (room) => {
         const winTeam = scores.red > scores.blue ? 1 : 2;
         const loseTeam = scores.red > scores.blue ? 2 : 1;
         if (isRanked) {
-            if (!game) {
+            if (!__1.game) {
                 return;
             }
-            yield handleWin(game, winTeam);
+            yield handleWin(__1.game, winTeam);
         }
         (0, message_1.sendMessage)("Calentamiento: 10 seconds.");
         yield (0, utils_1.sleep)(10000);

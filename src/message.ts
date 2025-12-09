@@ -54,13 +54,25 @@ export const playerMessage = async (p: PlayerAugmented, msg: string) => {
   }
   
   const card = p.cardsAnnounced < 1 ? `` : p.cardsAnnounced < 2 ? `🟨 ` : `🟥 `;
-  const rank = await getPlayerRank(p);
-  const rankColor = getRankColor(rank);
+  
+  // Check if player is admin - use strong red color for admins
+  const isAdmin = room.getPlayer(p.id)?.admin || false;
+  let messageColor: number;
+  let rankPrefix: string;
+  
+  if (isAdmin) {
+    messageColor = 0xFF0000; // Strong red for admins
+    rankPrefix = "Admin";
+  } else {
+    const rank = await getPlayerRank(p);
+    messageColor = getRankColor(rank);
+    rankPrefix = rank;
+  }
   
   room.sendAnnouncement(
-    `[${rank}] ${card}${p.name}: ${msg}`,
+    `[${rankPrefix}] ${card}${p.name}: ${msg}`,
     undefined,
-    rankColor,
+    messageColor,
     "normal",
     1,
   );

@@ -1,6 +1,6 @@
 import { sendMessage } from "./message";
 import * as fs from "fs";
-import { room, PlayerAugmented, version, db } from "../index";
+import { room, PlayerAugmented, version, db, players } from "../index";
 import { addToGame, handlePlayerLeaveOrAFK } from "./chooser";
 import { adminPass } from "../index";
 import config from "../config";
@@ -11,18 +11,52 @@ import {
   getNextRank,
   getRankConfig,
 } from "./rank";
+import { redeemCode, getCoins, createCode, codeTiers, grantVIP, updatePlayerNameWithVIP, purchaseKick, purchaseMute, purchaseKickSilver, purchaseMuteSilver, purchaseVIP, coinCosts } from "./vip";
+import { getPlayerStats } from "./db";
 
 export const isCommand = (msg: string) => msg.trim().startsWith("!");
 export const handleCommand = (p: PlayerAugmented, msg: string) => {
   let commandText = msg.trim().slice(1);
   let commandName = commandText.split(" ")[0];
   let commandArgs = commandText.split(" ").slice(1);
+  
+  // Only log VIP/coins related commands
+  const vipCoinsCommands = ['code', 'gencode', 'givevip', 'buy', 'coins', 'vip'];
+  const shouldLog = vipCoinsCommands.includes(commandName.toLowerCase());
+  
+  if (shouldLog) {
+    console.log(`[handleCommand] Called by ${p.name} (id: ${p.id})`);
+    console.log(`[handleCommand] Command: ${commandName}, Args: ${JSON.stringify(commandArgs)}`);
+  }
+  
   if (commands[commandName]) {
-    commands[commandName](p, commandArgs);
+    if (shouldLog) {
+      console.log(`[handleCommand] Command ${commandName} found, executing...`);
+    }
+    try {
+      const result = commands[commandName](p, commandArgs);
+      // Handle async commands (like generateCodeCommand)
+      if (result && typeof result === 'object' && 'then' in result) {
+        (result as Promise<void>).catch((e) => {
+          if (shouldLog) {
+            console.log(`[handleCommand] Error in command ${commandName}:`, e);
+          }
+        });
+      }
+    } catch (e) {
+      if (shouldLog) {
+        console.log(`[handleCommand] Error in command ${commandName}:`, e);
+      }
+    }
+  } else {
+    // Only log if it's a VIP/coins command that wasn't found
+    if (shouldLog) {
+      console.log(`[handleCommand] Command ${commandName} NOT FOUND in commands object`);
+    }
   }
 };
 
-type commandFunc = (p: PlayerAugmented, args: Array<string>) => void;
+type commandFunc = (p: PlayerAugmented, args: Array<string>) => void | Promise<void>;
 const commands: { [key: string]: commandFunc } = {
   afk: (p) => setAfk(p),
   back: (p) => setBack(p),
@@ -37,6 +71,19 @@ const commands: { [key: string]: commandFunc } = {
   rank: (p) => showRank(p),
   showrank: (p) => showRankPublic(p),
   rankinfo: (p) => showRankInfo(p),
+  code: (p, args) => {
+    console.log(`[command] code command registered and called`);
+    return redeemCodeCommand(p, args);
+  },
+  gencode: (p, args) => {
+    console.log(`[command] gencode command registered and called`);
+    return generateCodeCommand(p, args);
+  },
+  coins: (p) => showCoins(p),
+  stats: (p) => showStats(p),
+  buy: (p, args) => buyCommand(p, args),
+  adminhelp: (p) => showAdminHelp(p),
+  givevip: (p, args) => giveVIPCommand(p, args),
 };
 
 // Cooldown system for !showrank (30 seconds)
@@ -45,24 +92,18 @@ const SHOWRANK_COOLDOWN_MS = 30000; // 30 seconds
 
 const adminLogin = (p: PlayerAugmented, args: string[]) => {
   if (args.length < 1) {
-    sendMessage("Uso: !admin tu_contraseña_de_admin", p);
-    return;
+    return; // Silent - don't reveal command exists
   }
   if (args[0] === adminPass) {
     room.setPlayerAdmin(p.id, true);
     sendMessage("Login exitoso.", p);
-  } else {
-    sendMessage("Contraseña incorrecta.", p);
   }
+  // Silent on incorrect password - don't reveal command exists
 };
 
 const rs = (p: PlayerAugmented) => {
   if (!room.getPlayer(p.id).admin) {
-    sendMessage(
-      "❌ Comando solo para admins. Si eres admin, inicia sesión con !admin",
-      p,
-    );
-    return;
+    return; // Silent - don't reveal command exists
   }
   room.stopGame();
   const rsStadium = fs.readFileSync("./maps/rs5.hbs", {
@@ -91,9 +132,14 @@ const setBack = (p: PlayerAugmented) => {
 };
 
 const showHelp = (p: PlayerAugmented) => {
-  const allCommands = Object.keys(commands).map((k) => "!" + k).join(", ");
+  // Filter out admin-only commands from help
+  const adminCommands = ['admin', 'adminhelp', 'gencode', 'givevip', 'rs'];
+  const publicCommands = Object.keys(commands)
+    .filter((k) => !adminCommands.includes(k))
+    .map((k) => "!" + k)
+    .join(", ");
   sendMessage(
-    `${config.roomName}. Commands: ${allCommands}`,
+    `${config.roomName}. Commands: ${publicCommands}`,
     p,
   );
   sendMessage(
@@ -102,6 +148,50 @@ const showHelp = (p: PlayerAugmented) => {
     `!showrank - Mostrar tu rango públicamente (cooldown 30s)\n` +
     `!rankinfo - Ver información de todos los rangos`,
     p,
+  );
+  sendMessage(
+    `\n💰 Coin Commands:\n` +
+    `!coins - Ver tu balance de monedas\n` +
+    `!code <código> - Canjear un código de monedas\n` +
+    `!buy <tipo> [id] - Comprar items con monedas\n` +
+    `   Tipos: kick, mute, kicksilver, mutesilver, vip\n` +
+    `   Ejemplo: !buy kick 0 (expulsa al jugador con ID 0)`,
+    p,
+  );
+  sendMessage(
+    `\n📊 Stats Commands:\n` +
+    `!stats - Ver tus estadísticas (goles, asistencias, tarjetas, partidos)`,
+    p,
+  );
+};
+
+const showAdminHelp = (p: PlayerAugmented) => {
+  const isAdmin = room.getPlayer(p.id)?.admin || false;
+  
+  if (!isAdmin) {
+    return; // Silent - don't reveal command exists
+  }
+  
+  sendMessage(
+    `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+    `🔐 Comandos de Administrador\n` +
+    `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
+    p
+  );
+  
+    sendMessage(
+    `!admin <contraseña> - Iniciar sesión como administrador\n` +
+    `!rs - Cambiar el mapa a JJRS\n` +
+    `!gencode <cantidad> - Generar código de monedas\n` +
+    `   Ejemplos: !gencode 1000, !gencode tier2, !gencode t5\n` +
+    `!givevip <id> <días> - Otorgar VIP a un jugador\n` +
+    `   Ejemplo: !givevip 0 7 (da 7 días de VIP al jugador con ID 0)`,
+    p
+  );
+  
+  sendMessage(
+    `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
+    p
   );
 };
 
@@ -127,6 +217,158 @@ const showVersion = (p: PlayerAugmented) => {
   sendMessage(`JJRS v${version}. Full Script: github.com/jakjus/jjrs`, p);
 };
 
+// !coins - Show player's coin balance
+const showCoins = async (p: PlayerAugmented) => {
+  try {
+    if (!p.auth) {
+      sendMessage("❌ No se pudo obtener tu información de autenticación.", p);
+      return;
+    }
+    
+    const balance = await getCoins(p.auth);
+    sendMessage(`💰 Tu balance de monedas: ${balance}`, p);
+  } catch (e) {
+    console.log("Error showing coins:", e);
+    sendMessage("❌ Error al obtener tu balance de monedas.", p);
+  }
+};
+
+// !buy - Purchase items with coins
+const buyCommand = async (p: PlayerAugmented, args: string[]) => {
+  if (!p.auth) {
+    sendMessage("❌ No se pudo obtener tu información de autenticación.", p);
+    return;
+  }
+  
+  if (args.length < 1) {
+    sendMessage("❌ Uso: !buy <tipo> [player_id]", p);
+    sendMessage(
+      `   Tipos disponibles:\n` +
+      `   !buy kick <id> - Expulsar jugador Bronce (${coinCosts.kick} monedas)\n` +
+      `   !buy mute <id> - Silenciar jugador Bronce (${coinCosts.mute} monedas)\n` +
+      `   !buy kicksilver <id> - Expulsar jugador Plata (${coinCosts.kicksilver} monedas)\n` +
+      `   !buy mutesilver <id> - Silenciar jugador Plata (${coinCosts.mutesilver} monedas)\n` +
+      `   !buy vip - Comprar VIP por 7 días (${coinCosts.vip} monedas)`,
+      p
+    );
+    return;
+  }
+  
+  const purchaseType = args[0].toLowerCase();
+  
+  try {
+    let result: { success: boolean; message: string };
+    
+    switch (purchaseType) {
+      case "kick":
+        if (args.length < 2) {
+          sendMessage("❌ Uso: !buy kick <player_id>", p);
+          sendMessage(`   Costo: ${coinCosts.kick} monedas`, p);
+          return;
+        }
+        const kickPlayerId = parseInt(args[1]);
+        if (isNaN(kickPlayerId)) {
+          sendMessage("❌ ID de jugador inválido.", p);
+          return;
+        }
+        result = await purchaseKick(p.auth, kickPlayerId);
+        break;
+        
+      case "mute":
+        if (args.length < 2) {
+          sendMessage("❌ Uso: !buy mute <player_id>", p);
+          sendMessage(`   Costo: ${coinCosts.mute} monedas`, p);
+          return;
+        }
+        const mutePlayerId = parseInt(args[1]);
+        if (isNaN(mutePlayerId)) {
+          sendMessage("❌ ID de jugador inválido.", p);
+          return;
+        }
+        result = await purchaseMute(p.auth, mutePlayerId);
+        break;
+        
+      case "kicksilver":
+        if (args.length < 2) {
+          sendMessage("❌ Uso: !buy kicksilver <player_id>", p);
+          sendMessage(`   Costo: ${coinCosts.kicksilver} monedas`, p);
+          return;
+        }
+        const kickSilverPlayerId = parseInt(args[1]);
+        if (isNaN(kickSilverPlayerId)) {
+          sendMessage("❌ ID de jugador inválido.", p);
+          return;
+        }
+        result = await purchaseKickSilver(p.auth, kickSilverPlayerId);
+        break;
+        
+      case "mutesilver":
+        if (args.length < 2) {
+          sendMessage("❌ Uso: !buy mutesilver <player_id>", p);
+          sendMessage(`   Costo: ${coinCosts.mutesilver} monedas`, p);
+          return;
+        }
+        const muteSilverPlayerId = parseInt(args[1]);
+        if (isNaN(muteSilverPlayerId)) {
+          sendMessage("❌ ID de jugador inválido.", p);
+          return;
+        }
+        result = await purchaseMuteSilver(p.auth, muteSilverPlayerId);
+        break;
+        
+      case "vip":
+        result = await purchaseVIP(p.auth);
+        break;
+        
+      default:
+        sendMessage("❌ Tipo de compra inválido.", p);
+        sendMessage(
+          `   Tipos disponibles: kick, mute, kicksilver, mutesilver, vip`,
+          p
+        );
+        return;
+    }
+    
+    // Send result message
+    if (result.success) {
+      sendMessage(`✅ ${result.message}`, p);
+    } else {
+      sendMessage(`❌ ${result.message}`, p);
+    }
+  } catch (e) {
+    console.log("Error in buyCommand:", e);
+    sendMessage("❌ Error al procesar la compra.", p);
+  }
+};
+
+// !stats - Show player statistics
+const showStats = async (p: PlayerAugmented) => {
+  try {
+    if (!p.auth) {
+      sendMessage("❌ No se pudo obtener tu información de autenticación.", p);
+      return;
+    }
+    
+    const stats = await getPlayerStats(p.auth);
+    
+    if (!stats) {
+      sendMessage("❌ No se pudieron obtener tus estadísticas.", p);
+      return;
+    }
+    
+    const totalMatches = stats.matchesWon + stats.matchesLost;
+    const winRate = totalMatches > 0 ? ((stats.matchesWon / totalMatches) * 100).toFixed(1) : "0.0";
+    
+    // One-line format: ⚽5 🚫1 🎯3 | 🟨2 🟥0 | 🏆10W-5L (66.7%)
+    const statsLine = `⚽${stats.goals} 🚫${stats.ownGoals} 🎯${stats.assists} | 🟨${stats.yellowCards} 🟥${stats.redCards} | 🏆${stats.matchesWon}W-${stats.matchesLost}L (${winRate}%)`;
+    
+    sendMessage(`📊 ${p.name}: ${statsLine}`, p);
+  } catch (e) {
+    console.log("Error showing stats:", e);
+    sendMessage("❌ Error al obtener tus estadísticas.", p);
+  }
+};
+
 // !rank - Private message with rank info
 const showRank = async (p: PlayerAugmented) => {
   try {
@@ -136,8 +378,7 @@ const showRank = async (p: PlayerAugmented) => {
     );
     
     if (!playerData) {
-      sendMessage("No se encontraron datos del jugador.", p);
-      return;
+      return; // Silent - no error message
     }
     
     const elo = playerData.elo || 1000;
@@ -202,7 +443,7 @@ const showRank = async (p: PlayerAugmented) => {
     sendMessage(message, p);
   } catch (e) {
     console.log("Error showing rank:", e);
-    sendMessage("Error al obtener información de rango.", p);
+    // Silent - no error message to user
   }
 };
 
@@ -227,8 +468,7 @@ const showRankPublic = async (p: PlayerAugmented) => {
     );
     
     if (!playerData) {
-      sendMessage(`${p.name}: No se encontraron datos.`);
-      return;
+      return; // Silent - no error message
     }
     
     const elo = playerData.elo || 1000;
@@ -243,11 +483,96 @@ const showRankPublic = async (p: PlayerAugmented) => {
     }
   } catch (e) {
     console.log("Error showing public rank:", e);
-    sendMessage("Error al obtener información de rango.", p);
+    // Silent - no error message to user
   }
 };
 
-// !rankinfo - Show all ranks and ELO requirements
+const generateCodeCommand = async (p: PlayerAugmented, args: string[]) => {
+  console.log(`[gencode] Command called by ${p.name} (id: ${p.id})`);
+  const player = room.getPlayer(p.id);
+  const isAdmin = player?.admin || false;
+  console.log(`[gencode] Player admin status: ${isAdmin}`);
+  
+  if (!isAdmin) {
+    console.log(`[gencode] Access denied - not admin`);
+    return; // Silent - don't reveal command exists
+  }
+  
+  if (args.length < 1) {
+    console.log(`[gencode] No arguments provided`);
+    sendMessage("❌ Uso: !gencode <cantidad> o !gencode tier2/tier5", p);
+    sendMessage("   Ejemplos: !gencode 1000, !gencode tier2, !gencode t5", p);
+    return;
+  }
+  
+  console.log(`[gencode] Arguments: ${JSON.stringify(args)}`);
+  
+  try {
+    let coins: number;
+    const arg = args[0].toLowerCase();
+    
+    // Check for tier shortcuts
+    if (arg === "tier2" || arg === "t2") {
+      coins = codeTiers.tier2usd;
+    } else if (arg === "tier5" || arg === "t5") {
+      coins = codeTiers.tier5usd;
+    } else {
+      // Try to parse as number
+      coins = parseInt(arg);
+      if (isNaN(coins) || coins <= 0) {
+        sendMessage(`❌ Cantidad inválida: "${args[0]}"`, p);
+        sendMessage("   Usa un número positivo o tier2/tier5", p);
+        return;
+      }
+    }
+    
+    console.log(`[gencode] Creating code with ${coins} coins`);
+    const code = await createCode(coins);
+    console.log(`[gencode] Code created successfully: ${code}`);
+    sendMessage(`✅ Código generado exitosamente:`, p);
+    sendMessage(`   Código: ${code}`, p);
+    sendMessage(`   Monedas: ${coins}`, p);
+  } catch (e) {
+    console.log("[gencode] Error generating code:", e);
+    const errorMessage = e instanceof Error ? e.message : String(e);
+    console.log(`[gencode] Error message: ${errorMessage}`);
+    sendMessage(`❌ Error al generar el código: ${errorMessage}`, p);
+    sendMessage("   Revisa los logs del servidor para más detalles.", p);
+  }
+};
+
+// !code - Redeem a code for coins
+const redeemCodeCommand = async (p: PlayerAugmented, args: string[]) => {
+  console.log(`[code] Command called by ${p.name} (id: ${p.id}, auth: ${p.auth})`);
+  
+  if (args.length < 1) {
+    console.log(`[code] No arguments provided`);
+    return; // Silent - don't reveal usage
+  }
+  
+  const code = args[0];
+  console.log(`[code] Attempting to redeem code: ${code}`);
+  
+  try {
+    const result = await redeemCode(p.auth, code);
+    console.log(`[code] Redemption result:`, result);
+    
+    // Only send message on success - silent on error
+    if (result.success) {
+      const newBalance = await getCoins(p.auth);
+      console.log(`[code] New balance: ${newBalance}`);
+      sendMessage(`${result.message} Tu balance actual: ${newBalance} monedas.`, p);
+    } else {
+      console.log(`[code] Redemption failed: ${result.message}`);
+      // Show error message to user (changed from silent)
+      sendMessage(`❌ ${result.message}`, p);
+    }
+  } catch (e) {
+    console.log(`[code] Error in redeemCodeCommand:`, e);
+    sendMessage(`❌ Error al canjear el código. Revisa los logs.`, p);
+  }
+};
+
 const showRankInfo = async (p: PlayerAugmented) => {
   try {
     const ranks = await db.all(
@@ -255,8 +580,7 @@ const showRankInfo = async (p: PlayerAugmented) => {
     );
     
     if (!ranks || ranks.length === 0) {
-      sendMessage("No se encontró información de rangos.", p);
-      return;
+      return; // Silent - no error message
     }
     
     let message = `━━━━━━━━━━━━━━━━━━━━━━━━\n`;
@@ -295,6 +619,60 @@ const showRankInfo = async (p: PlayerAugmented) => {
     sendMessage(message, p);
   } catch (e) {
     console.log("Error showing rank info:", e);
-    sendMessage("Error al obtener información de rangos.", p);
+    // Silent - no error message to user
+  }
+};
+
+// !givevip - Grant VIP status to a player (admin only)
+const giveVIPCommand = async (p: PlayerAugmented, args: string[]) => {
+  if (!room.getPlayer(p.id)?.admin) {
+    return; // Silent - don't reveal command exists
+  }
+  
+  if (args.length < 2) {
+    sendMessage("❌ Uso: !givevip <id> <días>", p);
+    sendMessage("   Ejemplo: !givevip 0 7 (da 7 días de VIP al jugador con ID 0)", p);
+    return;
+  }
+  
+  try {
+    const playerId = parseInt(args[0]);
+    const days = parseInt(args[1]);
+    
+    if (isNaN(playerId) || isNaN(days) || days <= 0) {
+      sendMessage("❌ ID o días inválidos. Usa números positivos.", p);
+      return;
+    }
+    
+    // Get player from room
+    const targetPlayer = room.getPlayer(playerId);
+    if (!targetPlayer) {
+      sendMessage(`❌ No se encontró un jugador con ID ${playerId}`, p);
+      return;
+    }
+    
+    // Get player's auth from PlayerAugmented array
+    const targetPlayerAug = players.find(pp => pp.id === playerId);
+    if (!targetPlayerAug || !targetPlayerAug.auth) {
+      sendMessage(`❌ No se pudo obtener la información del jugador ${targetPlayer.name}`, p);
+      return;
+    }
+    
+    // Grant VIP
+    await grantVIP(targetPlayerAug.auth, days, 0); // 0 coins spent since it's admin-granted
+    
+    // Update player name with VIP star
+    await updatePlayerNameWithVIP(playerId, targetPlayerAug.auth);
+    
+    sendMessage(`✅ VIP otorgado exitosamente a ${targetPlayer.name}`, p);
+    sendMessage(`   Duración: ${days} día${days !== 1 ? 's' : ''}`, p);
+    
+    // Notify the target player if they're online
+    sendMessage(`🎉 ¡Has recibido ${days} día${days !== 1 ? 's' : ''} de VIP!`, targetPlayerAug);
+    
+  } catch (e) {
+    console.log("Error granting VIP:", e);
+    const errorMessage = e instanceof Error ? e.message : String(e);
+    sendMessage(`❌ Error al otorgar VIP: ${errorMessage}`, p);
   }
 };

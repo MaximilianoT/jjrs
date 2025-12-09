@@ -9,7 +9,7 @@ import {
 } from "./src/out";
 import { checkAllX, rotateBall } from "./src/superpower";
 import { handleLastTouch } from "./src/offside";
-import { checkFoul } from "./src/foul";
+import { checkFoul as checkFoulFunction } from "./src/foul";
 import * as fs from "fs";
 import { applySlowdown } from "./src/slowdown";
 import initChooser from "./src/chooser";
@@ -20,6 +20,7 @@ import { setBallInvMassAndColor, teamplayBoost } from "./src/teamplayBoost";
 import { applyRotation } from "./src/rotateBall";
 import { afk } from "./src/afk";
 import { initPlayer } from "./src/welcome";
+import { updateAllPlayerNamesWithVIP } from "./src/vip";
 import * as crypto from "node:crypto";
 
 export const version = '1.3.6 (16/09/2025)'
@@ -63,6 +64,7 @@ export class PlayerAugmented {
   elo: number;
   isClassified: boolean; // Whether player has completed 20 ranked matches
   chatCooldownUntil: number; // Chat cooldown timestamp
+  mutedUntil: number; // Mute expiration timestamp (0 if not muted)
   constructor(p: PlayerObject & Partial<PlayerAugmented>) {
     this.id = p.id;
     this.name = p.name;
@@ -83,6 +85,7 @@ export class PlayerAugmented {
     this.elo = 1200;
     this.isClassified = p.isClassified || false;
     this.chatCooldownUntil = p.chatCooldownUntil || 0;
+    this.mutedUntil = p.mutedUntil || 0;
   }
   get position() {
     return room.getPlayer(this.id).position;
@@ -171,7 +174,7 @@ export class Game {
     checkAllX(this);
   }
   checkFoul() {
-    checkFoul(this);
+    checkFoulFunction();
   }
   applySlowdown() {
     applySlowdown();
@@ -209,6 +212,7 @@ const roomBuilder = async (HBInit: Headless, args: RoomConfigObject) => {
   room.startGame();
  
   let i = 0;
+  let vipNameCheckCounter = 0;
   
   room.onTeamGoal = async (team) => {
     // Get current scores (after goal is scored)
@@ -300,6 +304,12 @@ const roomBuilder = async (HBInit: Headless, args: RoomConfigObject) => {
         game.checkFoul();
         i = 0;
       }
+      // Check VIP names every 300 ticks (~5 seconds) to handle expiration
+      vipNameCheckCounter++;
+      if (vipNameCheckCounter >= 300) {
+        updateAllPlayerNamesWithVIP().catch(e => console.log("Error updating VIP names:", e));
+        vipNameCheckCounter = 0;
+      }
     } catch (e) {
       console.log("Error:", e);
     }
@@ -348,6 +358,12 @@ const roomBuilder = async (HBInit: Headless, args: RoomConfigObject) => {
     }
 
     if (isCommand(msg)) {
+      // Only log VIP/coins related commands
+      const commandName = msg.trim().slice(1).split(" ")[0].toLowerCase();
+      const vipCoinsCommands = ['code', 'gencode', 'givevip', 'buy', 'coins', 'vip'];
+      if (vipCoinsCommands.includes(commandName)) {
+        console.log(`[index] Command detected: ${msg} from ${pp.name}`);
+      }
       handleCommand(pp, msg);
       return false;
     }
@@ -359,6 +375,19 @@ const roomBuilder = async (HBInit: Headless, args: RoomConfigObject) => {
         pp
       );
       return false;
+    }
+
+    // Check if player is muted
+    if (pp.mutedUntil && pp.mutedUntil > new Date().getTime()) {
+      const minutesLeft = Math.ceil((pp.mutedUntil - new Date().getTime()) / (60 * 1000));
+      sendMessage(
+        `❌ Estás silenciado. Tiempo restante: ${minutesLeft} minuto${minutesLeft !== 1 ? 's' : ''}.`,
+        pp
+      );
+      return false;
+    } else if (pp.mutedUntil && pp.mutedUntil <= new Date().getTime()) {
+      // Mute expired, clear it
+      pp.mutedUntil = 0;
     }
 
     // Check chat cooldown (admins bypass cooldown)

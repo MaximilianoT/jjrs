@@ -1,4 +1,4 @@
-import { room, players, PlayerAugmented, db } from "..";
+import { room, players, PlayerAugmented, db, game, Game } from "..";
 import * as fs from "fs";
 import { sendMessage } from "./message";
 import { sleep } from "./utils";
@@ -21,6 +21,8 @@ import {
   getNextRank,
 } from "./rank";
 import { recordMatch, MatchData, MatchPlayerData } from "./db";
+import { cleanCardIndicators } from "./foul";
+import { isVIP } from "./vip";
 
 let isRunning: boolean = false;
 let isRanked: boolean = false;
@@ -39,23 +41,34 @@ const balanceTeams = () => {
 };
 
 // ELO-based team balancing using greedy algorithm
+// VIP players are prioritized (sorted first), then by ELO
 const balanceTeamsByElo = async (playersToBalance: PlayerObject[]): Promise<void> => {
-  // Get ELO for each player from database
-  const playersWithElo: Array<{ player: PlayerObject; elo: number }> = [];
+  // Get ELO and VIP status for each player from database
+  const playersWithData: Array<{ player: PlayerObject; elo: number; isVIP: boolean }> = [];
   
   for (const p of playersToBalance) {
     try {
       const playerData = await db.get("SELECT elo FROM players WHERE auth = ?", [toAug(p).auth]);
       const elo = playerData?.elo || toAug(p).elo || 1000;
-      playersWithElo.push({ player: p, elo });
+      const playerAuth = toAug(p).auth;
+      const isVIPStatus = playerAuth ? await isVIP(playerAuth) : false;
+      playersWithData.push({ player: p, elo, isVIP: isVIPStatus });
     } catch (e) {
       // Fallback to in-memory ELO if DB lookup fails
-      playersWithElo.push({ player: p, elo: toAug(p).elo || 1000 });
+      const playerAuth = toAug(p).auth;
+      const isVIPStatus = playerAuth ? await isVIP(playerAuth).catch(() => false) : false;
+      playersWithData.push({ player: p, elo: toAug(p).elo || 1000, isVIP: isVIPStatus });
     }
   }
   
-  // Sort by ELO (highest first)
-  playersWithElo.sort((a, b) => b.elo - a.elo);
+  // Sort by VIP status first (VIP players first), then by ELO (highest first)
+  playersWithData.sort((a, b) => {
+    // VIP players come first
+    if (a.isVIP && !b.isVIP) return -1;
+    if (!a.isVIP && b.isVIP) return 1;
+    // If both have same VIP status, sort by ELO (highest first)
+    return b.elo - a.elo;
+  });
   
   // Initialize teams
   let redTotal = 0;
@@ -63,8 +76,8 @@ const balanceTeamsByElo = async (playersToBalance: PlayerObject[]): Promise<void
   const redTeam: PlayerObject[] = [];
   const blueTeam: PlayerObject[] = [];
   
-  // Greedy algorithm: assign highest ELO player to team with lower total
-  for (const { player, elo } of playersWithElo) {
+  // Greedy algorithm: assign highest priority player (VIP first, then highest ELO) to team with lower total
+  for (const { player, elo } of playersWithData) {
     if (redTotal <= blueTotal) {
       redTeam.push(player);
       redTotal += elo;
@@ -377,11 +390,28 @@ export const addToGame = (room: RoomObject, p: PlayerObject) => {
 };
 
 const initChooser = (room: RoomObject) => {
-  const refill = () => {
+  const refill = async () => {
     const specs = spec().filter((p) => !toAug(p).afk);
-    for (let i = 0; i < specs.length; i++) {
+    
+    // Sort specs by VIP status first (VIP players first), then by join order
+    const specsWithVIP: Array<{ player: PlayerObject; isVIP: boolean }> = [];
+    for (const p of specs) {
+      const playerAuth = toAug(p).auth;
+      const isVIPStatus = playerAuth ? await isVIP(playerAuth).catch(() => false) : false;
+      specsWithVIP.push({ player: p, isVIP: isVIPStatus });
+    }
+    
+    // Sort: VIP players first, then others
+    specsWithVIP.sort((a, b) => {
+      if (a.isVIP && !b.isVIP) return -1;
+      if (!a.isVIP && b.isVIP) return 1;
+      return 0; // Keep original order for same VIP status
+    });
+    
+    // Add VIP players first, then others
+    for (let i = 0; i < specsWithVIP.length; i++) {
       const toTeam = i % 2 == 0 ? 1 : 2;
-      room.setPlayerTeam(specs[i].id, toTeam);
+      room.setPlayerTeam(specsWithVIP[i].player.id, toTeam);
     }
   };
 
@@ -439,6 +469,10 @@ const initChooser = (room: RoomObject) => {
       }
       await handleWin(game, winTeam);
     }
+    
+    // Clean card indicators from all player names after match finishes
+    cleanCardIndicators();
+    
     sendMessage("Calentamiento: 10 seconds.");
     await sleep(10000);
     
